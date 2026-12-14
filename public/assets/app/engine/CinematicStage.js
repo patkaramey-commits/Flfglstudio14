@@ -1142,12 +1142,24 @@ export class CinematicStage {
         }
         // 3. Stone Collision Geometry & Synchronized Impact Flash Timing
         const handsDist = 4.65;
-        const handsFit = aspect < 1.0 ? Math.max(0.50, aspect * 1.12) : 1.0;
+        const visHandsH = 2.0 * handsDist * Math.tan(THREE.MathUtils.degToRad(this.rig.camera.fov * 0.5));
+        const visHandsW = visHandsH * aspect;
+        const isPortraitHands = aspect < 1.0;
+        const planeW = isPortraitHands
+            ? visHandsW * 1.44
+            : Math.min(Math.max(visHandsW * 1.06, visHandsH * 1.38 * (4 / 3)), visHandsH * 1.72 * (4 / 3));
+        const planeH = planeW * 0.75;
+        const restHandX = isPortraitHands ? visHandsW * 0.145 : visHandsW * 0.165;
+        const strikeHandX = -0.012 * planeW;
+        const targetWristY = isPortraitHands ? -0.31 * visHandsH : -0.35 * visHandsH;
+        const restHandY = targetWristY + 0.20 * planeH;
+        const strikeHandY = restHandY + (isPortraitHands ? 0.065 * visHandsH : 0.045 * visHandsH);
+        const strikeOriginY = strikeHandY + 0.011 * planeH;
         // Physical contact point where the two flint stones collide
         this.strikeOriginPos
             .copy(this.rig.camera.position)
             .addScaledVector(this.camForward, handsDist - 0.10)
-            .addScaledVector(this.camUp, -0.02);
+            .addScaledVector(this.camUp, strikeOriginY);
         const wideShot = progress >= 0.48;
         const impact = wideShot ? CONTACT : 0.16;
         const age = progress - impact;
@@ -1167,7 +1179,7 @@ export class CinematicStage {
         this.dofBackdropMat.uniforms.uFocusDistance.value = focusDist;
         this.dofBackdropMat.uniforms.uCameraNear.value = this.rig.camera.near;
         this.dofBackdropMat.uniforms.uCameraFar.value = this.rig.camera.far;
-        // 4. First-Person Hands (preserved placement, proportions, wristbands, stones & animation curve!)
+        // 4. First-Person Hands (corner-anchored framing across all aspect ratios)
         const handsVisible = progress < 0.36;
         this.handLeftMesh.visible = handsVisible;
         this.handRightMesh.visible = handsVisible;
@@ -1175,24 +1187,25 @@ export class CinematicStage {
             const approach = THREE.MathUtils.smoothstep(progress, 0, 0.068)
                 - 0.76 * THREE.MathUtils.smoothstep(progress, 0.074, 0.113)
                 + 0.76 * THREE.MathUtils.smoothstep(progress, 0.113, 0.16);
-            const scrape = 0.11 * (THREE.MathUtils.smoothstep(progress, 0.045, 0.076)
+            const scrape = 0.02 * planeH * (THREE.MathUtils.smoothstep(progress, 0.045, 0.076)
                 - THREE.MathUtils.smoothstep(progress, 0.076, 0.115)
                 + THREE.MathUtils.smoothstep(progress, 0.14, 0.17));
-            const recoil = Math.sin(THREE.MathUtils.clamp((progress - 0.16) / 0.08, 0, 1) * Math.PI) * 0.05;
+            const recoil = Math.sin(THREE.MathUtils.clamp((progress - 0.16) / 0.08, 0, 1) * Math.PI) * 0.007 * planeW;
             const exitT = THREE.MathUtils.smoothstep(progress, 0.22, 0.35);
-            const baseX = THREE.MathUtils.lerp(0.18, -0.22, approach) + recoil;
-            const xOffset = baseX + exitT * 3.15;
-            const yOffset = THREE.MathUtils.lerp(-0.14, -0.06, approach) + exitT * 0.55;
+            const baseX = THREE.MathUtils.lerp(restHandX, strikeHandX, approach) + recoil;
+            const xOffset = baseX + exitT * (visHandsW * 0.48);
+            const yOffset = THREE.MathUtils.lerp(restHandY, strikeHandY, approach) + exitT * (visHandsH * 0.15);
+            const rotRest = isPortraitHands ? 0.14 : 0.07;
+            const rotStrike = isPortraitHands ? 0.02 : -0.025;
+            const handRot = THREE.MathUtils.lerp(rotRest, rotStrike, approach) + exitT * 0.16;
             const handOpacity = 1.0 - THREE.MathUtils.smoothstep(progress, 0.28, 0.355);
-            const planeW = 7.45 * handsFit;
-            const planeH = 5.58 * handsFit;
             this.handLeftMesh.position
                 .copy(this.rig.camera.position)
                 .addScaledVector(this.camForward, handsDist)
-                .addScaledVector(this.camRight, -xOffset * handsFit)
-                .addScaledVector(this.camUp, (yOffset + scrape) * handsFit);
+                .addScaledVector(this.camRight, -xOffset)
+                .addScaledVector(this.camUp, yOffset + scrape);
             this.handLeftMesh.quaternion.copy(this.rig.camera.quaternion);
-            this.handLeftMesh.rotateZ(THREE.MathUtils.lerp(0.06, -0.03, approach) + exitT * 0.16);
+            this.handLeftMesh.rotateZ(handRot);
             this.handLeftMesh.scale.set(planeW, planeH, 1);
             this.handLeftMat.uniforms.uOpacity.value = handOpacity;
             this.handLeftMat.uniforms.uSparkIntensity.value = strikeLightIntensity * 1.15;
@@ -1202,10 +1215,10 @@ export class CinematicStage {
             this.handRightMesh.position
                 .copy(this.rig.camera.position)
                 .addScaledVector(this.camForward, handsDist - 0.03)
-                .addScaledVector(this.camRight, xOffset * handsFit)
-                .addScaledVector(this.camUp, (yOffset - scrape) * handsFit);
+                .addScaledVector(this.camRight, xOffset)
+                .addScaledVector(this.camUp, yOffset - scrape);
             this.handRightMesh.quaternion.copy(this.rig.camera.quaternion);
-            this.handRightMesh.rotateZ(THREE.MathUtils.lerp(-0.06, 0.03, approach) - exitT * 0.16);
+            this.handRightMesh.rotateZ(-handRot);
             this.handRightMesh.scale.set(planeW, planeH, 1);
             this.handRightMat.uniforms.uOpacity.value = handOpacity;
             this.handRightMat.uniforms.uSparkIntensity.value = strikeLightIntensity * 1.15;
@@ -1232,7 +1245,7 @@ export class CinematicStage {
         this.heroSparkPos.copy(this.rig.camera.position)
             .addScaledVector(this.camForward, handsDist - 0.12)
             .addScaledVector(this.camRight, drift)
-            .addScaledVector(this.camUp, -0.02)
+            .addScaledVector(this.camUp, strikeOriginY)
             .lerp(this.strikeOriginPos, reveal)
             .addScaledVector(this.camRight, 0.54 * sweep)
             .lerp(this.tmpDropStart.set(0, WOOD_Y, WOOD_Z), drop * drop);
